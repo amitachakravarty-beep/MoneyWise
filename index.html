@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>MoneyWise</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body{font-family:Arial;background:#f2f5fa;margin:0;padding:18px;color:#17233b}
+    main{max-width:850px;margin:auto}
+    h1{color:#315efb}
+    section{background:white;padding:16px;margin:14px 0;border-radius:12px}
+    input,select,button{padding:10px;margin:5px 0;border:1px solid #ccd4e2;border-radius:7px}
+    input,select{max-width:100%}
+    button{background:#315efb;color:white;border:0;cursor:pointer}
+    .delete{background:#d94b57}.edit{background:#64748b}
+    .stats{display:flex;gap:12px;flex-wrap:wrap}
+    .stats div{flex:1;min-width:130px;background:#eef2ff;padding:12px;border-radius:9px}
+    .green{color:green}.red{color:#d94b57}
+    li{margin:12px 0;overflow-wrap:anywhere}
+    .bar{height:15px;background:#e3e8f0;border-radius:10px;overflow:hidden}
+    #progress{height:15px;background:#16a878;width:0}
+    @media(max-width:500px){input,select{width:100%;box-sizing:border-box}.stats{display:block}.stats div{margin:8px 0}}
+  </style>
+</head>
+<body>
+<main>
+  <h1>₹ MoneyWise</h1>
+  <p>Track your pocket money and reach your savings goal.</p>
+
+  <section>
+    <h2>My Dashboard</h2>
+    <div class="stats">
+      <div>Received: <b id="income">₹0</b></div>
+      <div>Spent: <b id="spent">₹0</b></div>
+      <div>Balance: <b id="balance">₹0</b></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Add Transaction</h2>
+    <form id="form">
+      <input id="date" type="date" required>
+      <select id="type"><option value="in">Money received</option><option value="out">Money spent</option></select>
+      <select id="category">
+        <option>Pocket money</option><option>Food and snacks</option>
+        <option>Travel</option><option>Books</option><option>Entertainment</option><option>Other</option>
+      </select>
+      <input id="amount" type="number" min="0.01" step="0.01" placeholder="Amount ₹" required>
+      <input id="note" placeholder="Note (optional)">
+      <button id="save">Add Entry</button>
+      <button type="button" id="cancel" hidden>Cancel Edit</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Savings Goal</h2>
+    <input id="target" type="number" min="1" placeholder="Target amount ₹">
+    <input id="targetDate" type="date">
+    <button id="setGoal">Save Goal</button>
+    <p id="goalText">Set your goal.</p>
+    <div class="bar"><div id="progress"></div></div>
+  </section>
+
+  <section>
+    <h2>Spending by Category</h2>
+    <div id="chart">Add expenses to see spending.</div>
+  </section>
+
+  <section>
+    <h2>Smart Alerts</h2>
+    <p id="alert1">Set a savings goal to get a tip.</p>
+    <p id="alert2">Add expenses to get a spending tip.</p>
+    <p id="alert3"></p>
+  </section>
+
+  <section>
+    <h2>Transaction History</h2>
+    <input id="search" placeholder="Search notes or categories">
+    <select id="filter">
+      <option>All</option><option>Pocket money</option><option>Food and snacks</option>
+      <option>Travel</option><option>Books</option><option>Entertainment</option><option>Other</option>
+    </select>
+    <label>From <input id="from" type="date"></label>
+    <label>To <input id="to" type="date"></label>
+    <ul id="history"></ul>
+    <button class="delete" id="reset">Reset All Data</button>
+  </section>
+  <p>MoneyWise • Student project • Sample data only</p>
+</main>
+
+<script>
+  // Load saved records from this browser.
+  let entries = JSON.parse(localStorage.getItem("moneywiseEntries") || "[]");
+  let goal = JSON.parse(localStorage.getItem("moneywiseGoal") || '{"amount":0,"date":""}');
+  let editing = null;
+
+  const $ = id => document.getElementById(id);
+  const rupees = n => "₹" + n.toLocaleString("en-IN");
+  const today = new Date().toISOString().slice(0,10);
+  $("date").value = today;
+
+  function saveData(){
+    localStorage.setItem("moneywiseEntries", JSON.stringify(entries));
+    localStorage.setItem("moneywiseGoal", JSON.stringify(goal));
+  }
+
+  function totals(){
+    let income = 0, spent = 0;
+    entries.forEach(e => e.type === "in" ? income += e.amount : spent += e.amount);
+    return {income, spent, balance:income-spent};
+  }
+
+  function show(){
+    let t = totals();
+    $("income").textContent = rupees(t.income);
+    $("spent").textContent = rupees(t.spent);
+    $("balance").textContent = rupees(t.balance);
+
+    // Savings goal and progress bar.
+    let saved = Math.max(0,t.balance);
+    let percent = goal.amount ? Math.min(100,saved/goal.amount*100) : 0;
+    $("progress").style.width = percent + "%";
+    $("goalText").textContent = goal.amount
+      ? rupees(saved) + " saved of " + rupees(goal.amount) + " (" + Math.round(percent) + "%)"
+      : "Set your goal.";
+
+    // Spending chart: a simple bar for each category.
+    let categories = {};
+    entries.filter(e=>e.type==="out").forEach(e=>{
+      categories[e.category] = (categories[e.category] || 0) + e.amount;
+    });
+    let total = Object.values(categories).reduce((a,b)=>a+b,0);
+    $("chart").innerHTML = total ? Object.entries(categories).map(([name,value]) =>
+      `<p>${name}: ${rupees(value)} (${Math.round(value/total*100)}%)</p>`
+    ).join("") : "Add expenses to see spending.";
+
+    // Smart alerts.
+    if(goal.amount && goal.date){
+      let days = Math.ceil((new Date(goal.date)-new Date(today))/86400000);
+      let left = Math.max(0,goal.amount-saved);
+      $("alert1").textContent = left===0 ? "Great! You reached your goal."
+        : days>0 ? `Save ${rupees(left/days)} a day to reach your goal in ${days} days.`
+        : `Your target date has passed. You still need ${rupees(left)}.`;
+    } else $("alert1").textContent = "Set a goal and date to get a daily savings plan.";
+
+    let biggest = Object.entries(categories).sort((a,b)=>b[1]-a[1])[0];
+    $("alert2").textContent = biggest
+      ? `${biggest[0]} are ${Math.round(biggest[1]/total*100)}% of your spending.`
+      : "Add an expense to get a spending tip.";
+
+    let active = entries.some(e=>(new Date(today)-new Date(e.date))/86400000 < 7);
+    $("alert3").textContent = active
+      ? "Good job! You have tracked money in the last 7 days."
+      : "No entries in the last 7 days. Update your history.";
+
+    // Newest transactions first, with search and filters.
+    let list = entries.filter(e=>{
+      let text = (e.category+" "+e.note).toLowerCase();
+      return text.includes($("search").value.toLowerCase()) &&
+        ($("filter").value==="All" || e.category===$("filter").value) &&
+        (!$("from").value || e.date >= $("from").value) &&
+        (!$("to").value || e.date <= $("to").value);
+    }).sort((a,b)=>b.date.localeCompare(a.date));
+
+    $("history").innerHTML = "";
+    list.forEach(e=>{
+      let li = document.createElement("li");
+      li.textContent = `${e.date} | ${e.category} | ${e.note} | ${e.type==="in"?"+":"-"}${rupees(e.amount)} `;
+      let edit = document.createElement("button");
+      edit.textContent = "Edit"; edit.className = "edit";
+      edit.onclick = ()=>editEntry(e.id);
+      let del = document.createElement("button");
+      del.textContent = "Delete"; del.className = "delete";
+      del.onclick = ()=>{if(confirm("Delete this entry?")){entries=entries.filter(x=>x.id!==e.id);saveData();show();}};
+      li.append(edit,del); $("history").append(li);
+    });
+  }
+
+  $("form").onsubmit = function(event){
+    event.preventDefault();
+    let amount = Number($("amount").value), date = $("date").value;
+    if(amount<=0 || !Number.isFinite(amount)){alert("Enter an amount greater than zero.");return;}
+    if(!date || date>today){alert("Enter a valid date (today or earlier).");return;}
+    let item = {id:editing || Date.now(),date,type:$("type").value,
+      category:$("category").value,amount,note:$("note").value};
+    if(editing) entries=entries.map(e=>e.id===editing?item:e);
+    else entries.push(item);
+    editing=null; this.reset(); $("date").value=today; $("save").textContent="Add Entry";
+    $("cancel").hidden=true; saveData(); show();
+  };
+
+  function editEntry(id){
+    let e=entries.find(x=>x.id===id); editing=id;
+    $("date").value=e.date; $("type").value=e.type; $("category").value=e.category;
+    $("amount").value=e.amount; $("note").value=e.note;
+    $("save").textContent="Save Changes"; $("cancel").hidden=false;
+    window.scrollTo(0,0);
+  }
+
+  $("cancel").onclick=()=>{editing=null;$("form").reset();$("date").value=today;
+    $("save").textContent="Add Entry";$("cancel").hidden=true;};
+
+  $("setGoal").onclick=()=>{
+    let amount=Number($("target").value), date=$("targetDate").value;
+    if(amount<=0 || !date || date<today){alert("Enter a positive goal and a future date.");return;}
+    goal={amount,date};saveData();show();
+  };
+
+  ["search","filter","from","to"].forEach(id=>$(id).addEventListener("input",show));
+
+  $("reset").onclick=()=>{
+    if(confirm("Remove all transactions and the goal?")){
+      entries=[];goal={amount:0,date:""};saveData();show();
+    }
+  };
+
+  $("target").value=goal.amount || "";
+  $("targetDate").value=goal.date || "";
+  show();
+</script>
+</body>
+</html>
